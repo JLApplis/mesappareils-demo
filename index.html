@@ -229,6 +229,13 @@ table.tbl tbody tr.futur td{background:#EEE8F7}
 #bandeau-ex .bx-fermer{border:none;background:none;font-size:22px;line-height:1;color:#5a3d00;width:32px;height:32px;border-radius:50%}
 #bandeau-ex .bx-fermer:hover{background:rgba(0,0,0,.06)}
 .pied-demo{margin-top:22px;padding-top:10px;border-top:1px solid var(--border)}
+.photos{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.photo{position:relative;width:120px;height:120px;border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden;background:var(--gris-tres-clair);display:flex;align-items:center;justify-content:center}
+.photo img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+.photo-x{position:absolute;top:4px;right:4px;border:none;border-radius:50%;width:24px;height:24px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:24px;padding:0}
+.liens-web{font-size:13px;margin-top:4px;line-height:1.6}
+.liens-web a{color:var(--bleu);word-break:break-all}
+.lien-refus{color:var(--orange)}
 .pied-demo a,.g-box a,.note a{color:var(--bleu)}
 @media (max-width:640px){.kpi-grid{grid-template-columns:1fr 1fr;gap:8px}.kpi-card{padding:10px 12px}.kpi-val{font-size:20px}#header{flex-wrap:wrap;padding:8px 12px}#main{padding:10px}.nav-btn{padding:6px 12px 6px 8px}.nav-btn .icon{font-size:24px;width:28px}}
 </style>
@@ -261,9 +268,11 @@ table.tbl tbody tr.futur td{background:#EEE8F7}
 
 <div id="print-zone"></div>
 <div class="modal-overlay" id="modal-root"></div>
+<div class="modal-overlay" id="modal-photo" style="z-index:1500"></div>
 <div class="modal-overlay" id="modal-confirm" style="z-index:2000"></div>
 <div id="toast"></div>
 <input type="file" id="file-json" accept=".json" style="display:none">
+<input type="file" id="file-photo" accept="image/*" multiple style="display:none">
 
 <script>
 'use strict';
@@ -276,8 +285,9 @@ table.tbl tbody tr.futur td{background:#EEE8F7}
          quand on les efface, la mention DEMO disparaît (« Mesappareils »).
    1.1 : sauvegarde dans un dossier choisi (Chrome / Edge), comme Monassistant ; sinon téléchargement.
    1.2 : tous les textes vouvoient l'utilisateur.
+   1.3 : photos (3 par appareil : facture, étiquette…, gardées dans le navigateur et dans la sauvegarde) et liens web.
    ===================================================================== */
-var VERSION = '1.2', SOURCE = 'Monassistant 1.34';
+var VERSION = '1.3', SOURCE = 'Monassistant 1.34';
 var KEY = 'mesappareils-demo-base', KEY_META = 'mesappareils-demo_meta', KEY_SEC = 'mesappareils-demo_secours', KEY_BX = 'mesappareils-demo_bandeau_ex';
 var ALERTE_JOURS = 90; // garantie « bientôt échue » si elle se termine dans moins de 90 jours
 document.getElementById('app-version').textContent = VERSION;
@@ -325,6 +335,144 @@ function toast(msg) {
 }
 
 /* =====================================================================
+   PHOTOS ET LIENS WEB
+   Les photos sont réduites (1200 px max, JPEG) et rangées dans le navigateur (IndexedDB,
+   espace prévu pour les gros volumes) ; la fiche garde seulement leur identifiant.
+   La sauvegarde JSON emporte les photos. Les liens sont des adresses web (https://…) :
+   un lien vers un fichier de l'ordinateur (file://) ne s'ouvre pas depuis une page en ligne.
+   ===================================================================== */
+var MAX_PHOTOS = 3, MAX_LIENS = 10, PHOTO_PX = 1200;
+var PHOTOS_EDIT = [];   // photos de la fiche ouverte : [{ id, data, nouv }]
+var CACHE_PH = {};      // id -> image (session)
+function phBase() {
+  return new Promise(function (ok, ko) {
+    var r = indexedDB.open('mesappareils-demo_photos', 1);
+    r.onupgradeneeded = function () { r.result.createObjectStore('p'); };
+    r.onsuccess = function () { ok(r.result); }; r.onerror = function () { ko(r.error); };
+  });
+}
+function phGetTous(ids) {
+  var manquants = ids.filter(function (id) { return !CACHE_PH[id]; });
+  var fin = function () { var m = {}; ids.forEach(function (id) { if (CACHE_PH[id]) m[id] = CACHE_PH[id]; }); return m; };
+  if (!manquants.length) return Promise.resolve(fin());
+  return phBase().then(function (db) {
+    return Promise.all(manquants.map(function (id) {
+      return new Promise(function (ok) { var q = db.transaction('p').objectStore('p').get(id); q.onsuccess = function () { if (q.result) CACHE_PH[id] = q.result; ok(); }; q.onerror = function () { ok(); }; });
+    }));
+  }).then(fin, fin);
+}
+function phPut(map) {
+  var ids = Object.keys(map); if (!ids.length) return Promise.resolve();
+  return phBase().then(function (db) {
+    return new Promise(function (ok, ko) {
+      var t = db.transaction('p', 'readwrite'), s = t.objectStore('p');
+      ids.forEach(function (id) { s.put(map[id], id); });
+      t.oncomplete = function () { ids.forEach(function (id) { CACHE_PH[id] = map[id]; }); ok(); };
+      t.onerror = function () { ko(t.error); }; t.onabort = function () { ko(t.error || new Error('stockage plein')); };
+    });
+  });
+}
+function phCles() {
+  return phBase().then(function (db) { return new Promise(function (ok) { var q = db.transaction('p').objectStore('p').getAllKeys(); q.onsuccess = function () { ok(q.result || []); }; q.onerror = function () { ok([]); }; }); }).catch(function () { return []; });
+}
+function phSuppr(ids) {
+  if (!ids.length) return Promise.resolve();
+  return phBase().then(function (db) { return new Promise(function (ok) { var t = db.transaction('p', 'readwrite'); ids.forEach(function (id) { t.objectStore('p').delete(id); delete CACHE_PH[id]; }); t.oncomplete = ok; t.onerror = ok; }); }).catch(function () { /* sans gravité */ });
+}
+function nouvelIdPhoto() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function idsPhoto(v) { return (Array.isArray(v) ? v : []).filter(function (x) { return typeof x === 'string' && /^p[a-z0-9]{4,30}$/.test(x); }).slice(0, MAX_PHOTOS); }
+function liensWeb(v) { return (Array.isArray(v) ? v : []).map(function (x) { return String(x == null ? '' : x).trim().slice(0, 1000); }).filter(function (x) { return /^https?:\/\/\S+$/i.test(x); }).slice(0, MAX_LIENS); }
+// photos encore utiles : celles des fiches, et celles de la copie de secours (pour pouvoir y revenir)
+function idsUtiles() {
+  var u = {};
+  DB.appareils.forEach(function (o) { (o.photos || []).forEach(function (id) { u[id] = 1; }); });
+  try { var s = JSON.parse(localStorage.getItem(KEY_SEC) || 'null'); if (s && Array.isArray(s.appareils)) s.appareils.forEach(function (o) { idsPhoto(o && o.photos).forEach(function (id) { u[id] = 1; }); }); } catch (e) { /* sans gravité */ }
+  return u;
+}
+var NETTOYAGE = null;
+function nettoyerPhotosPlusTard() {
+  clearTimeout(NETTOYAGE);
+  NETTOYAGE = setTimeout(function () { if (DB.illisible) return; var u = idsUtiles(); phCles().then(function (k) { phSuppr(k.filter(function (id) { return !u[id]; })); }); }, 1500);
+}
+// réduit une image choisie (JPEG, PNG, WebP…) à 1200 px maximum, en JPEG
+function reduirePhoto(file) {
+  return new Promise(function (ok, ko) {
+    if (!/^image\//.test(file.type || '')) { ko(new Error('« ' + file.name + ' » n\'est pas une image')); return; }
+    var r = new FileReader();
+    r.onerror = function () { ko(new Error('lecture impossible')); };
+    r.onload = function () {
+      var img = new Image();
+      img.onerror = function () { ko(new Error('format non lu par ce navigateur (essayez une photo JPEG ou PNG)')); };
+      img.onload = function () {
+        var k = Math.min(1, PHOTO_PX / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+        ok(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+function champPhotosLiens(o) {
+  PHOTOS_EDIT = (o.photos || []).map(function (id) { return { id: id, data: CACHE_PH[id] || null }; });
+  var h = '<div class="form-group"><label style="display:flex;align-items:center;gap:8px">Photos<span style="flex:1"></span><button class="btn btn-primary btn-sm" data-act="ajouter-photo" title="Choisir une ou plusieurs photos">📷 Ajouter une photo</button></label>' +
+    '<div id="f-photos" class="photos"></div><div class="note">Jusqu\'à ' + MAX_PHOTOS + ' photos, réduites automatiquement. Elles restent dans ce navigateur et partent dans la sauvegarde.</div></div>' +
+    '<div class="form-group"><label>Liens (adresses web, une par ligne)</label><textarea id="f-liens" rows="2" placeholder="https://…">' + esc((o.liens || []).join('\n')) + '</textarea><div id="f-liens-vus" class="liens-web"></div></div>';
+  return h;
+}
+// à appeler juste après l'ouverture de la fiche : charge les photos et affiche les liens
+function initPhotosLiens() {
+  majPhotosEdit(); majLiensVus();
+  var ids = PHOTOS_EDIT.filter(function (p) { return !p.data; }).map(function (p) { return p.id; });
+  if (ids.length) phGetTous(ids).then(function (m) { PHOTOS_EDIT.forEach(function (p) { if (!p.data && m[p.id]) p.data = m[p.id]; }); majPhotosEdit(); });
+}
+function majPhotosEdit() {
+  var z = $('#f-photos'); if (!z) return;
+  z.innerHTML = PHOTOS_EDIT.length ? PHOTOS_EDIT.map(function (p, i) {
+    return '<div class="photo">' + (p.data ? '<img src="' + esc(p.data) + '" alt="Photo ' + (i + 1) + '" data-act="voir-photo" data-i="' + i + '" title="Agrandir">' : '<span class="note">photo absente</span>') +
+      '<button type="button" class="photo-x" data-act="retirer-photo" data-i="' + i + '" title="Retirer cette photo de la fiche">✕</button></div>';
+  }).join('') : '<div class="note">Aucune photo.</div>';
+  var b = $('[data-act="ajouter-photo"]'); if (b) b.disabled = PHOTOS_EDIT.length >= MAX_PHOTOS;
+}
+function lignesLiens() { return val('f-liens').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean); }
+function majLiensVus() {
+  var z = $('#f-liens-vus'); if (!z) return;
+  var l = lignesLiens();
+  z.innerHTML = l.map(function (x) {
+    return /^https?:\/\/\S+$/i.test(x) ? '<div>🔗 <a href="' + esc(x) + '" target="_blank" rel="noopener noreferrer">' + esc(x.length > 70 ? x.slice(0, 70) + '…' : x) + '</a></div>' : '<div class="lien-refus">⚠️ « ' + esc(x.slice(0, 60)) + ' » n\'est pas une adresse web (https://…) : elle ne sera pas gardée.</div>';
+  }).join('');
+}
+function blocPhotosVue(photos, map) {
+  var l = photos.filter(function (id) { return map[id]; });
+  return l.length ? '<div class="pr-photos">' + l.map(function (id) { return '<img src="' + esc(map[id]) + '" alt="">'; }).join('') + '</div>' : '';
+}
+// photos et liens lus dans la fiche au moment d'enregistrer ; renvoie une promesse qui range les nouvelles photos
+function lirePhotosLiens(o) {
+  o.photos = PHOTOS_EDIT.map(function (p) { return p.id; });
+  o.liens = liensWeb(lignesLiens());
+  var nouv = {}; PHOTOS_EDIT.forEach(function (p) { if (p.nouv && p.data) nouv[p.id] = p.data; });
+  return phPut(nouv);
+}
+function voirPhoto(data) {
+  var h = $('#modal-photo');
+  h.innerHTML = '<div class="modal" style="max-width:1000px"><div class="modal-header"><h2>📷 Photo</h2><button class="btn-fermer" data-act="photo-close">✕ Fermer</button></div><div class="modal-body" style="text-align:center;background:#222"><img src="' + esc(data) + '" alt="" style="max-width:100%;max-height:78vh"></div></div>';
+  h.classList.add('open');
+}
+function fermerPhoto() { var h = $('#modal-photo'); h.classList.remove('open'); h.innerHTML = ''; }
+// sauvegarde JSON : les photos des fiches, sous forme { id: image }
+function photosPourSauvegarde() {
+  var ids = []; DB.appareils.forEach(function (o) { (o.photos || []).forEach(function (id) { ids.push(id); }); });
+  return phGetTous(ids);
+}
+// restauration : garde les photos présentes dans le fichier (ou déjà dans ce navigateur)
+function photosDuFichier(src, db) {
+  var m = {}, p = src && src.photos && typeof src.photos === 'object' ? src.photos : {};
+  Object.keys(p).forEach(function (id) { if (/^p[a-z0-9]{4,30}$/.test(id) && typeof p[id] === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p[id]) && p[id].length < 4e6) m[id] = p[id]; });
+  return m;
+}
+
+/* =====================================================================
    DONNÉES
    ===================================================================== */
 var DB = null, echecSave = null;
@@ -342,7 +490,7 @@ function valider(src) {
     var p = o.prix === null || o.prix === '' || o.prix === undefined ? null : Number(o.prix);
     var a = { id: id(o), appareil: txt(o.appareil, 120), marque: txt(o.marque, 80), serie: txt(o.serie, 80), fournisseur: txt(o.fournisseur, 120),
       dateAchat: isoOK(o.dateAchat) ? o.dateAchat : '', prix: p !== null && isFinite(p) ? Math.round(p * 100) / 100 : null, garantie: txt(o.garantie, 60),
-      finGarantie: isoOK(o.finGarantie) ? o.finGarantie : '', rebut: !!o.rebut, commentaires: txt(o.commentaires, 4000), commentairesHtml: nettoyerHtml(txt(o.commentairesHtml, 20000)) };
+      finGarantie: isoOK(o.finGarantie) ? o.finGarantie : '', rebut: !!o.rebut, commentaires: txt(o.commentaires, 4000), commentairesHtml: nettoyerHtml(txt(o.commentairesHtml, 20000)), photos: idsPhoto(o.photos), liens: liensWeb(o.liens) };
     if (o.ex === true) a.ex = true;
     db.appareils.push(a);
   });
@@ -373,7 +521,7 @@ function persister() {
   if (DB.illisible) { majBandeaux(); return false; }
   ecrireBase();
   var m = getMeta(); m.modifs = (m.modifs || 0) + 1; setMeta(m);
-  majBandeaux();
+  majBandeaux(); nettoyerPhotosPlusTard();
   return !echecSave;
 }
 function garderSecours() { try { var b = localStorage.getItem(KEY); if (b) localStorage.setItem(KEY_SEC, b); } catch (e) { /* sans gravité */ } }
@@ -412,7 +560,7 @@ function exemples(premierId) {
   return L.map(function (x) {
     var achat = plusJours(t, -x[4]);
     return { id: id++, appareil: x[0], marque: x[1], serie: x[2], fournisseur: x[3], dateAchat: achat, prix: x[5], garantie: x[6],
-      finGarantie: x[7] ? plusJours(achat, x[7]) : '', rebut: x[8], commentaires: x[9], commentairesHtml: x[10], ex: true };
+      finGarantie: x[7] ? plusJours(achat, x[7]) : '', rebut: x[8], commentaires: x[9], commentairesHtml: x[10], photos: [], liens: [], ex: true };
   });
 }
 function aDesExemples() { return !!DB && DB.appareils.some(function (a) { return a.ex; }); }
@@ -469,7 +617,7 @@ function etatModal() {
     return e.type === 'file' ? '' : (e.type === 'checkbox' || e.type === 'radio') ? String(e.checked) : e.value;
   });
   var zones = [].map.call($('#modal-root').querySelectorAll('[contenteditable]'), function (e) { return e.innerHTML; });
-  return JSON.stringify([champs, zones]);
+  return JSON.stringify([champs, zones, PHOTOS_EDIT.map(function (p) { return p.id; })]);
 }
 function fermerModal() { var r = $('#modal-root'); r.classList.remove('open'); r.innerHTML = ''; ETAT0 = null; }
 // Fermer / Annuler / Échap : demande confirmation si la fiche a été modifiée sans être enregistrée
@@ -693,11 +841,11 @@ function renderAppareils() {
   $('#app-q').value = UI.app.q; $('#app-f').value = UI.app.filtre;
   var l = appFiltres();
   var h = '<table class="tbl"><thead><tr>' + thTri(UI.app, 'appareil', 'Appareil') + thTri(UI.app, 'marque', 'Marque') + thTri(UI.app, 'serie', 'N° série') + thTri(UI.app, 'fournisseur', 'Fournisseur') +
-    thTri(UI.app, 'dateAchat', 'Achat') + thTri(UI.app, 'prix', 'Prix', 'num') + thTri(UI.app, 'finGarantie', 'Fin garantie') + '<th>État</th></tr></thead><tbody>';
+    thTri(UI.app, 'dateAchat', 'Achat') + thTri(UI.app, 'prix', 'Prix', 'num') + thTri(UI.app, 'finGarantie', 'Fin garantie') + '<th>État</th><th title="Photos et liens">📷</th></tr></thead><tbody>';
   h += l.map(function (a) {
     var e = etatApp(a);
     return '<tr class="ligne ' + (e === 'rebut' ? 'rebut' : e === 'proche' ? 'proche' : '') + '" data-act="edit-app" data-id="' + a.id + '"><td><b>' + esc(a.appareil) + '</b></td><td>' + esc(a.marque) + '</td><td class="clip">' + esc(a.serie) + '</td><td class="clip">' + esc(a.fournisseur) +
-      '</td><td class="num">' + fdate(a.dateAchat) + '</td><td class="num">' + eur(a.prix) + '</td><td class="num">' + fdate(a.finGarantie) + '</td><td>' + badgeEtat(a) + '</td></tr>';
+      '</td><td class="num">' + fdate(a.dateAchat) + '</td><td class="num">' + eur(a.prix) + '</td><td class="num">' + fdate(a.finGarantie) + '</td><td>' + badgeEtat(a) + '</td><td>' + ((a.photos.length + a.liens.length) || '') + '</td></tr>';
   }).join('');
   h += '</tbody></table>' + (l.length ? '' : '<div class="liste-empty">Aucun appareil pour ce filtre.</div>');
   $('#app-liste').innerHTML = h;
@@ -706,17 +854,18 @@ function renderAppareils() {
 }
 function modalAppareil(id) {
   var a = id ? trouver(id) : null;
-  var o = a || { appareil: '', marque: '', serie: '', fournisseur: '', dateAchat: '', prix: null, garantie: '', finGarantie: '', rebut: false, commentaires: '' };
+  var o = a || { appareil: '', marque: '', serie: '', fournisseur: '', dateAchat: '', prix: null, garantie: '', finGarantie: '', rebut: false, commentaires: '', photos: [], liens: [] };
   var corps = '<div class="form-err" id="form-err"></div>' +
     (a && a.ex ? '<div class="g-box orange" style="margin-bottom:12px">🧪 Fiche d\'exemple (données fictives).</div>' : '') +
     '<div class="form-row"><div class="form-group"><label>Appareil</label><input id="f-appareil" value="' + esc(o.appareil) + '"></div><div class="form-group"><label>Marque</label><input id="f-marque" value="' + esc(o.marque) + '"></div></div>' +
     '<div class="form-row"><div class="form-group"><label>N° de série</label><input id="f-serie" value="' + esc(o.serie) + '"></div><div class="form-group"><label>Fournisseur</label><input id="f-fournisseur" value="' + esc(o.fournisseur) + '"></div></div>' +
     '<div class="form-row trois"><div class="form-group"><label>Date d\'achat</label><input type="date" id="f-dateAchat" value="' + esc(o.dateAchat) + '"></div><div class="form-group"><label>Prix d\'achat (€)</label><input id="f-prix" inputmode="decimal" value="' + (o.prix === null ? '' : String(o.prix).replace('.', ',')) + '"></div><div class="form-group"><label>Garantie</label><input id="f-garantie" value="' + esc(o.garantie) + '" placeholder="ex. 2 ans"></div></div>' +
     '<div class="form-row"><div class="form-group"><label>Date de fin de garantie</label><input type="date" id="f-finGarantie" value="' + esc(o.finGarantie) + '"></div><div class="form-group"><label>&nbsp;</label><label class="inline"><input type="checkbox" id="f-rebut"' + (o.rebut ? ' checked' : '') + '> Appareil mis au rebut</label></div></div>' +
-    champRiche('f-commentaires', 'Commentaires', htmlChamp(o, 'commentaires'), 90);
+    champRiche('f-commentaires', 'Commentaires', htmlChamp(o, 'commentaires'), 90) + champPhotosLiens(o);
   var pied = (a ? '<button class="btn btn-rouge gauche" data-act="suppr" data-id="' + a.id + '">🗑️ Supprimer</button>' : '') +
     '<button class="btn btn-ghost" data-act="modal-close">Annuler</button><button class="btn btn-vert" data-act="save-app" data-id="' + (a ? a.id : 0) + '">✓ Enregistrer</button>';
   ouvrirModal(a ? 'Modifier l\'appareil' : 'Nouvel appareil', corps, pied, 'modal-lg');
+  initPhotosLiens();
 }
 function saveAppareil(id) {
   var nom = val('f-appareil').trim();
@@ -725,7 +874,7 @@ function saveAppareil(id) {
   if (p && prix === null) return erreurForm('Prix d\'achat invalide (exemple : 349,90).');
   var o = { appareil: nom, marque: val('f-marque').trim(), serie: val('f-serie').trim(), fournisseur: val('f-fournisseur').trim(), dateAchat: isoOK(val('f-dateAchat')) ? val('f-dateAchat') : '',
     prix: prix, garantie: val('f-garantie').trim(), finGarantie: isoOK(val('f-finGarantie')) ? val('f-finGarantie') : '', rebut: $('#f-rebut').checked, commentaires: val('f-commentaires'), commentairesHtml: htmlZone('f-commentaires') };
-  enregistrer(id, o);
+  return lirePhotosLiens(o).then(function () { enregistrer(id, o); }, function (e) { erreurForm('Photo non enregistrée (' + ((e && e.message) || 'stockage du navigateur indisponible') + '). La fiche n\'a pas été modifiée.'); });
 }
 function enregistrer(id, o) {
   if (DB.illisible) { erreurForm('Enregistrement bloqué : les données du navigateur sont illisibles. Restaurez d\'abord une sauvegarde (💾 Données).'); return; }
@@ -794,7 +943,10 @@ function exportJSON() {
   catch (e) { toast('Sauvegarde impossible : ' + ((e && e.message) || 'erreur inconnue')); return Promise.resolve(false); }
 }
 function exportJSON2() {
-  var obj = { application: nomAppli(), version: 1, exporteLe: new Date().toISOString(), nextId: DB.nextId, appareils: DB.appareils };
+  return photosPourSauvegarde().then(function (ph) { return exportJSON3(ph); });
+}
+function exportJSON3(ph) {
+  var obj = { application: nomAppli(), version: 1, exporteLe: new Date().toISOString(), nextId: DB.nextId, appareils: DB.appareils, photos: ph };
   var nom = nomAppli().replace(' ', '-') + '_sauvegarde_' + stamp() + '.json', contenu = JSON.stringify(obj, null, 1);
   var fini = false, delai = new Promise(function (ok) { setTimeout(function () { if (!fini) { fsErreur = 'le dossier ne répond pas'; ok(null); } }, 6000); });
   return Promise.race([ecrireDansDossier(nom, contenu), delai]).then(function (dossier) {
@@ -809,7 +961,7 @@ function exportJSON2() {
 function modalData() {
   var m = getMeta(), d = m.dernierExport ? new Date(m.dernierExport).toLocaleString('fr-FR') : 'jamais', ex = aDesExemples();
   var sec = null; try { sec = localStorage.getItem(KEY_SEC); } catch (e) { sec = null; }
-  var corps = '<div class="bloc" id="data-info"><h3>Contenu</h3><div class="note">' + pl(DB.appareils.length, 'appareil') + (ex ? ' (dont ' + DB.appareils.filter(function (a) { return a.ex; }).length + ' exemples)' : '') + '.<br>Dernière sauvegarde : <b>' + esc(d) + '</b>' + (m.modifs ? ' — ' + pl(m.modifs, 'modification') + ' depuis.' : '') + '</div></div>' +
+  var corps = '<div class="bloc" id="data-info"><h3>Contenu</h3><div class="note">' + pl(DB.appareils.length, 'appareil') + (ex ? ' (dont ' + DB.appareils.filter(function (a) { return a.ex; }).length + ' exemples)' : '') + '.<br>' + pl(DB.appareils.reduce(function (s, a) { return s + a.photos.length; }, 0), 'photo') + ', ' + pl(DB.appareils.reduce(function (s, a) { return s + a.liens.length; }, 0), 'lien') + '.<br>Dernière sauvegarde : <b>' + esc(d) + '</b>' + (m.modifs ? ' — ' + pl(m.modifs, 'modification') + ' depuis.' : '') + '</div></div>' +
     '<div class="bloc"><h3>🧪 Exemples</h3><div class="note">Des appareils fictifs pour découvrir l\'appli (mode DEMO). Les effacer ne touche pas aux appareils que vous avez ajoutés, et retire la mention DEMO.</div><div class="btn-row">' +
     (ex ? '<button class="btn btn-rouge" data-act="effacer-ex">🧹 Effacer les exemples</button>' : '<button class="btn btn-primary" data-act="ajouter-ex">🧪 Ajouter les exemples</button>') + '</div></div>' +
     '<div class="bloc"><h3>💾 Sauvegarder</h3><div class="note">Les données sont gardées dans ce navigateur. Faites régulièrement une sauvegarde (fichier JSON daté).</div>' +
@@ -828,7 +980,7 @@ function modalData() {
 }
 function modalAide() {
   var corps = '<div class="g-box vert"><b>' + nomAppli() + '</b> suit vos appareils ménagers et leurs garanties. Tout ce que vous saisissez reste dans ce navigateur, sur cet appareil : rien n\'est envoyé sur Internet, et vous ne retrouvez pas vos fiches sur un autre appareil ou un autre navigateur.</div>' +
-    '<div class="g-box bleu"><b>🔌 Appareils</b><ul><li>Badge rouge sur l\'onglet : garanties qui se terminent dans moins de ' + ALERTE_JOURS + ' jours.</li><li>Filtres : en service, sous garantie, garantie à échéance, hors garantie, au rebut.</li><li>Cocher « mis au rebut » retire l\'appareil de la liste « en service » sans l\'effacer.</li><li>Clic sur un titre de colonne : tri ; clic sur une ligne : la fiche.</li><li>🖨️ Imprimer la liste : imprime ce qui est affiché (filtre et recherche compris).</li></ul></div>' +
+    '<div class="g-box bleu"><b>🔌 Appareils</b><ul><li>Badge rouge sur l\'onglet : garanties qui se terminent dans moins de ' + ALERTE_JOURS + ' jours.</li><li>Filtres : en service, sous garantie, garantie à échéance, hors garantie, au rebut.</li><li>Cocher « mis au rebut » retire l\'appareil de la liste « en service » sans l\'effacer.</li><li>Clic sur un titre de colonne : tri ; clic sur une ligne : la fiche.</li><li>📷 Photos : jusqu\'à ' + MAX_PHOTOS + ' par appareil (facture, étiquette, bon de garantie…), choisies sur l\'ordinateur ou le téléphone et réduites automatiquement. Elles restent dans ce navigateur et partent dans la sauvegarde.</li><li>🔗 Liens : des adresses web (https://…), par exemple la notice du fabricant. Un lien vers un fichier de l\'ordinateur ne peut pas s\'ouvrir depuis une page en ligne.</li><li>🖨️ Imprimer la liste : imprime ce qui est affiché (filtre et recherche compris).</li></ul></div>' +
     '<div class="g-box orange"><b>🧪 Exemples</b><br>À la première ouverture, des appareils d\'exemple (fictifs) sont créés et l\'appli s\'appelle « Mesappareils DEMO ». Effacez-les quand vous voulez (bandeau jaune ou 💾 Données) : vos propres fiches sont conservées et la mention DEMO disparaît.</div>' +
     '<div class="g-box rouge"><b>💾 Sauvegarde</b><br>Vider l\'historique ou les données du navigateur efface tout, la navigation privée aussi. Cliquez régulièrement sur 💾 Sauvegarder. Dans 💾 Données ▸ « Choisir le dossier de sauvegarde » (Chrome ou Edge sur ordinateur), indiquez une fois pour toutes le dossier : chaque sauvegarde y sera enregistrée directement. 💾 Données ▸ Restaurer recharge un fichier de sauvegarde.</div>' +
     '<div class="note">' + nomAppli() + ' ' + VERSION + ' — JLApplis — tirée de ' + SOURCE + ', licence GPL v3 — <a href="https://www.jlapplis.fr" target="_blank" rel="noopener">www.jlapplis.fr</a></div>';
@@ -872,6 +1024,10 @@ var ACTIONS = {
       l.map(function (a) { return [a.appareil, a.marque, a.serie, a.fournisseur, fdate(a.dateAchat), eur(a.prix), a.garantie, fdate(a.finGarantie) + (a.rebut ? ' (rebut)' : ''), apercu(a.commentaires)]; }), [4, 5, 7]),
       { sous: FILTRES_APP[UI.app.filtre] + ' — ' + pl(l.length, 'appareil') + (UI.app.q ? ' — recherche « ' + UI.app.q + ' »' : ''), couleur: '#2B6CB0', paysage: true });
   },
+  'ajouter-photo': function () { $('#file-photo').click(); },
+  'retirer-photo': function (t) { PHOTOS_EDIT.splice(+t.dataset.i, 1); majPhotosEdit(); toast('Photo retirée — pensez à enregistrer la fiche'); },
+  'voir-photo': function (t) { var p = PHOTOS_EDIT[+t.dataset.i]; if (p && p.data) voirPhoto(p.data); },
+  'photo-close': fermerPhoto,
   'ajouter-ex': ajouterExemples,
   'effacer-ex': effacerExemples,
   'masquer-ex': function () { try { localStorage.setItem(KEY_BX, '0'); } catch (e) { /* sans gravité */ } majBandeaux(); },
@@ -907,21 +1063,37 @@ document.addEventListener('click', function (e) {
 });
 document.addEventListener('input', function (e) {
   if (e.target.id === 'app-q') { UI.app.q = e.target.value; garderFocus(renderAppareils); }
+  else if (e.target.id === 'f-liens') majLiensVus();
 });
 document.addEventListener('change', function (e) {
   var id = e.target.id;
   if (id === 'app-f') { UI.app.filtre = e.target.value; renderAppareils(); }
+  else if (id === 'file-photo') {
+    var fs = Array.prototype.slice.call(e.target.files || []); e.target.value = '';
+    if (!$('#f-photos') || !fs.length) return;
+    var place = MAX_PHOTOS - PHOTOS_EDIT.length;
+    if (fs.length > place) toast('Au plus ' + MAX_PHOTOS + ' photos par fiche : ' + (place > 0 ? 'seules les ' + place + ' premières sont ajoutées' : 'retirez-en une d\'abord'));
+    var ajoutees = 0, refus = '';
+    fs.slice(0, Math.max(0, place)).reduce(function (p, f) {
+      return p.then(function () { return reduirePhoto(f).then(function (d) { PHOTOS_EDIT.push({ id: nouvelIdPhoto(), data: d, nouv: true }); ajoutees++; majPhotosEdit(); }, function (err) { refus = err.message; }); });
+    }, Promise.resolve()).then(function () {
+      if (refus) toast('Photo non ajoutée : ' + refus);
+      else if (ajoutees) toast(pl(ajoutees, 'photo') + ' ajoutée' + (ajoutees > 1 ? 's' : '') + ' — pensez à enregistrer la fiche');
+    });
+  }
   else if (id === 'file-json') lireFichier(e.target, function (f, buf) {
-    var nouv;
-    try { nouv = valider(JSON.parse(new TextDecoder('utf-8').decode(buf))); } catch (err) { toast('Restauration impossible : ' + err.message); return; }
-    confirmer('Restaurer « ' + esc(f.name) + ' » ?', pl(nouv.appareils.length, 'appareil') + '. Les données actuelles sont remplacées (copie de secours gardée).', 'Restaurer', function () {
-      garderSecours(); DB = nouv; echecSave = null; persister(); fermerModal(); renderModule(); toast('Sauvegarde restaurée');
+    var nouv, src;
+    try { src = JSON.parse(new TextDecoder('utf-8').decode(buf)); nouv = valider(src); } catch (err) { toast('Restauration impossible : ' + err.message); return; }
+    var ph = photosDuFichier(src), nph = Object.keys(ph).length;
+    confirmer('Restaurer « ' + esc(f.name) + ' » ?', pl(nouv.appareils.length, 'appareil') + (nph ? ', ' + pl(nph, 'photo') : '') + '. Les données actuelles sont remplacées (copie de secours gardée).', 'Restaurer', function () {
+      phPut(ph).then(function () { garderSecours(); DB = nouv; echecSave = null; persister(); fermerModal(); renderModule(); toast('Sauvegarde restaurée'); }, function (err) { toast('Restauration impossible : photos non enregistrées (' + ((err && err.message) || 'stockage plein') + ')'); });
     }, true);
   });
 });
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;
   if ($('#modal-confirm').classList.contains('open')) fermerConfirm();
+  else if ($('#modal-photo').classList.contains('open')) fermerPhoto();
   else if ($('#modal-root').classList.contains('open')) fermerModalVerif();
 });
 window.addEventListener('afterprint', function () { $('#print-zone').innerHTML = ''; });
