@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
-    Mesappareils DEMO — suivi des appareils ménagers et de leurs garanties
-    (« Mesappareils DEMO » avec les exemples fictifs, « Mesappareils » une fois les exemples effacés)
+    Mes appareils DEMO — suivi des appareils ménagers et de leurs garanties
+    (« Mes appareils DEMO » avec les exemples fictifs, « Mes appareils » une fois les exemples effacés)
     Tirée de Monassistant 1.34
     Copyright (C) 2026 Jluc — JLApplis
 
@@ -23,7 +23,7 @@
 <!-- protection CSP (même ligne que Monassistant) : aucun script, image, police ou connexion venant de l'extérieur -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mesappareils DEMO</title>
+<title>Mes appareils DEMO</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231D9E75'/%3E%3Crect x='23' y='9' width='5' height='13' rx='2' fill='%23fff'/%3E%3Crect x='36' y='9' width='5' height='13' rx='2' fill='%23fff'/%3E%3Crect x='17' y='20' width='30' height='18' rx='5' fill='%23fff'/%3E%3Crect x='29' y='37' width='6' height='18' rx='2' fill='%23fff'/%3E%3C/svg%3E">
 <style>
 /* ===== VARIABLES (mêmes couleurs que PICS / Ma banque) ===== */
@@ -243,7 +243,7 @@ table.tbl tbody tr.futur td{background:#EEE8F7}
 <body>
 
 <div id="header">
-  <div class="logo"><span class="logo-mark"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><rect x="23" y="9" width="5" height="13" rx="2" fill="#fff"/><rect x="36" y="9" width="5" height="13" rx="2" fill="#fff"/><rect x="17" y="20" width="30" height="18" rx="5" fill="#fff"/><rect x="29" y="37" width="6" height="18" rx="2" fill="#fff"/></svg></span> <span id="app-nom">Mesappareils DEMO</span> <small id="app-version"></small></div>
+  <div class="logo"><span class="logo-mark"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><rect x="23" y="9" width="5" height="13" rx="2" fill="#fff"/><rect x="36" y="9" width="5" height="13" rx="2" fill="#fff"/><rect x="17" y="20" width="30" height="18" rx="5" fill="#fff"/><rect x="29" y="37" width="6" height="18" rx="2" fill="#fff"/></svg></span> <span id="app-nom">Mes appareils DEMO</span> <small id="app-version"></small></div>
   <div class="spacer"></div>
   <div class="btns">
     <button data-act="open-aide">❓ Guide</button>
@@ -281,19 +281,20 @@ table.tbl tbody tr.futur td{background:#EEE8F7}
 /* =====================================================================
    MESAPPAREILS DEMO — tirée de Monassistant 1.34 (module Appareils seul)
    Données enregistrées uniquement dans ce navigateur (localStorage). Rien n'est envoyé sur Internet.
-   1.1 : tant que des exemples sont présents, l'appli s'appelle « Mesappareils DEMO » ;
-         quand on les efface, la mention DEMO disparaît (« Mesappareils »).
+   1.1 : tant que des exemples sont présents, l'appli s'appelle « Mes appareils DEMO » ;
+         quand on les efface, la mention DEMO disparaît (« Mes appareils »).
    1.1 : sauvegarde dans un dossier choisi (Chrome / Edge), comme Monassistant ; sinon téléchargement.
    1.2 : tous les textes vouvoient l'utilisateur.
+   1.4 : nom affiché en deux mots (« Mes appareils »), comme sur www.jlapplis.fr ; clés de stockage inchangées.
    1.3 : photos (3 par appareil : facture, étiquette…, gardées dans le navigateur et dans la sauvegarde) et liens web.
    ===================================================================== */
-var VERSION = '1.3', SOURCE = 'Monassistant 1.34';
+var VERSION = '1.4', SOURCE = 'Monassistant 1.34';
 var KEY = 'mesappareils-demo-base', KEY_META = 'mesappareils-demo_meta', KEY_SEC = 'mesappareils-demo_secours', KEY_BX = 'mesappareils-demo_bandeau_ex';
 var ALERTE_JOURS = 90; // garantie « bientôt échue » si elle se termine dans moins de 90 jours
 document.getElementById('app-version').textContent = VERSION;
-// nom affiché : « Mesappareils DEMO » tant qu'il reste des exemples, « Mesappareils » ensuite
+// nom affiché : « Mes appareils DEMO » tant qu'il reste des exemples, « Mes appareils » ensuite
 function demo() { return aDesExemples(); }
-function nomAppli() { return demo() ? 'Mesappareils DEMO' : 'Mesappareils'; }
+function nomAppli() { return demo() ? 'Mes appareils DEMO' : 'Mes appareils'; }
 function majNom() { var n = nomAppli(); document.title = n + ' ' + VERSION; var e = document.getElementById('app-nom'); if (e) e.textContent = n; }
 
 function $(s, r) { return (r || document).querySelector(s); }
@@ -478,11 +479,11 @@ function photosDuFichier(src, db) {
 var DB = null, echecSave = null;
 var UI = { module: 'accueil', app: { q: '', filtre: 'service', tri: 'appareil', dir: 1 } };
 
-function vide() { return { application: 'Mesappareils', version: 1, nextId: 1, appareils: [] }; }
+function vide() { return { application: 'Mes appareils', version: 1, nextId: 1, appareils: [] }; }
 function txt(v, max) { return String(v == null ? '' : v).slice(0, max || 500); }
-// accepte une sauvegarde Mesappareils DEMO (ou tout fichier JSON qui contient une liste « appareils »)
+// accepte une sauvegarde Mes appareils DEMO (ou tout fichier JSON qui contient une liste « appareils »)
 function valider(src) {
-  if (!src || typeof src !== 'object' || !Array.isArray(src.appareils)) throw new Error('ce fichier n\'est pas une sauvegarde Mesappareils');
+  if (!src || typeof src !== 'object' || !Array.isArray(src.appareils)) throw new Error('ce fichier n\'est pas une sauvegarde Mes appareils');
   var db = vide(), max = 0, vus = {};
   function id(o) { var n = Math.round(Number(o.id)); if (!isFinite(n) || n <= 0 || vus[n]) n = 0; if (n) { vus[n] = 1; if (n > max) max = n; } return n; }
   src.appareils.forEach(function (o) {
@@ -574,10 +575,10 @@ function ajouterExemples() {
   toast('Exemples ajoutés (mode DEMO). Vos appareils sont conservés.');
 }
 function effacerExemples() {
-  confirmer('Effacer les exemples ?', 'Les appareils d\'exemple sont supprimés. Ceux que vous avez ajoutés sont conservés.<br>L\'appli s\'appellera alors « Mesappareils » : la mention DEMO disparaît.', 'Effacer les exemples', function () {
+  confirmer('Effacer les exemples ?', 'Les appareils d\'exemple sont supprimés. Ceux que vous avez ajoutés sont conservés.<br>L\'appli s\'appellera alors « Mes appareils » : la mention DEMO disparaît.', 'Effacer les exemples', function () {
     garderSecours();
     DB.appareils = DB.appareils.filter(function (a) { return !a.ex; });
-    persister(); fermerModal(); renderModule(); toast('Exemples effacés : Mesappareils est prêt pour vos appareils');
+    persister(); fermerModal(); renderModule(); toast('Exemples effacés : Mes appareils est prêt pour vos appareils');
   }, true);
 }
 
@@ -947,7 +948,7 @@ function exportJSON2() {
 }
 function exportJSON3(ph) {
   var obj = { application: nomAppli(), version: 1, exporteLe: new Date().toISOString(), nextId: DB.nextId, appareils: DB.appareils, photos: ph };
-  var nom = nomAppli().replace(' ', '-') + '_sauvegarde_' + stamp() + '.json', contenu = JSON.stringify(obj, null, 1);
+  var nom = nomAppli().replace(/ /g, '-') + '_sauvegarde_' + stamp() + '.json', contenu = JSON.stringify(obj, null, 1);
   var fini = false, delai = new Promise(function (ok) { setTimeout(function () { if (!fini) { fsErreur = 'le dossier ne répond pas'; ok(null); } }, 6000); });
   return Promise.race([ecrireDansDossier(nom, contenu), delai]).then(function (dossier) {
     fini = true;
@@ -969,7 +970,7 @@ function modalData() {
     '<div class="btn-row"><button class="btn btn-vert" data-act="export-json">💾 Sauvegarder maintenant</button>' +
     (fsDispo() ? '<button class="btn btn-primary" data-act="choisir-dossier-sauv">📁 Choisir le dossier de sauvegarde…</button><button class="btn btn-ghost" id="fs-oublier" data-act="oublier-dossier-sauv" style="display:none">Retirer le dossier</button>' : '') + '</div>' +
     (fsDispo() ? '<div class="note" style="margin-top:6px">Une fois le dossier choisi, 💾 Sauvegarder y enregistre directement le fichier, sans fenêtre de téléchargement. Le navigateur peut redemander l\'autorisation d\'accès au dossier : acceptez.</div>' : '<div class="note" style="margin-top:6px">Ce navigateur ne permet pas de choisir un dossier : la sauvegarde va dans « Téléchargements ». Chrome ou Edge sur ordinateur le permettent.</div>') + '</div>' +
-    '<div class="bloc"><h3>↩️ Restaurer</h3><div class="note">Remplace toutes les données actuelles par celles d\'un fichier de sauvegarde Mesappareils (.json). L\'état actuel est conservé comme copie de secours.</div><div class="btn-row"><button class="btn btn-primary" data-act="choisir-json">📂 Choisir une sauvegarde…</button>' +
+    '<div class="bloc"><h3>↩️ Restaurer</h3><div class="note">Remplace toutes les données actuelles par celles d\'un fichier de sauvegarde Mes appareils (.json). L\'état actuel est conservé comme copie de secours.</div><div class="btn-row"><button class="btn btn-primary" data-act="choisir-json">📂 Choisir une sauvegarde…</button>' +
     (sec ? '<button class="btn btn-ghost" data-act="restaurer-secours">Revenir à la copie de secours</button>' : '') + '</div></div>' +
     '<div class="bloc danger"><h3>Tout effacer</h3><div class="note">Vide la liste des appareils (exemples compris). Une copie de secours est gardée.</div><div class="btn-row"><button class="btn btn-rouge" data-act="reset">🗑️ Tout effacer</button></div></div>';
   ouvrirModal('💾 Données', corps, '', '');
@@ -981,7 +982,7 @@ function modalData() {
 function modalAide() {
   var corps = '<div class="g-box vert"><b>' + nomAppli() + '</b> suit vos appareils ménagers et leurs garanties. Tout ce que vous saisissez reste dans ce navigateur, sur cet appareil : rien n\'est envoyé sur Internet, et vous ne retrouvez pas vos fiches sur un autre appareil ou un autre navigateur.</div>' +
     '<div class="g-box bleu"><b>🔌 Appareils</b><ul><li>Badge rouge sur l\'onglet : garanties qui se terminent dans moins de ' + ALERTE_JOURS + ' jours.</li><li>Filtres : en service, sous garantie, garantie à échéance, hors garantie, au rebut.</li><li>Cocher « mis au rebut » retire l\'appareil de la liste « en service » sans l\'effacer.</li><li>Clic sur un titre de colonne : tri ; clic sur une ligne : la fiche.</li><li>📷 Photos : jusqu\'à ' + MAX_PHOTOS + ' par appareil (facture, étiquette, bon de garantie…), choisies sur l\'ordinateur ou le téléphone et réduites automatiquement. Elles restent dans ce navigateur et partent dans la sauvegarde.</li><li>🔗 Liens : des adresses web (https://…), par exemple la notice du fabricant. Un lien vers un fichier de l\'ordinateur ne peut pas s\'ouvrir depuis une page en ligne.</li><li>🖨️ Imprimer la liste : imprime ce qui est affiché (filtre et recherche compris).</li></ul></div>' +
-    '<div class="g-box orange"><b>🧪 Exemples</b><br>À la première ouverture, des appareils d\'exemple (fictifs) sont créés et l\'appli s\'appelle « Mesappareils DEMO ». Effacez-les quand vous voulez (bandeau jaune ou 💾 Données) : vos propres fiches sont conservées et la mention DEMO disparaît.</div>' +
+    '<div class="g-box orange"><b>🧪 Exemples</b><br>À la première ouverture, des appareils d\'exemple (fictifs) sont créés et l\'appli s\'appelle « Mes appareils DEMO ». Effacez-les quand vous voulez (bandeau jaune ou 💾 Données) : vos propres fiches sont conservées et la mention DEMO disparaît.</div>' +
     '<div class="g-box rouge"><b>💾 Sauvegarde</b><br>Vider l\'historique ou les données du navigateur efface tout, la navigation privée aussi. Cliquez régulièrement sur 💾 Sauvegarder. Dans 💾 Données ▸ « Choisir le dossier de sauvegarde » (Chrome ou Edge sur ordinateur), indiquez une fois pour toutes le dossier : chaque sauvegarde y sera enregistrée directement. 💾 Données ▸ Restaurer recharge un fichier de sauvegarde.</div>' +
     '<div class="note">' + nomAppli() + ' ' + VERSION + ' — JLApplis — tirée de ' + SOURCE + ', licence GPL v3 — <a href="https://www.jlapplis.fr" target="_blank" rel="noopener">www.jlapplis.fr</a></div>';
   ouvrirModal('❓ Guide', corps, '', 'modal-lg');
